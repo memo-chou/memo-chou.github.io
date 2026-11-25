@@ -2287,7 +2287,7 @@ function _followCaret(view) {
   var vTop = vv ? vv.offsetTop : 0;
   var vBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
   var pad = 28;
-  var top = Math.max(pr.top, vTop) + pad + (_isDesktop() ? 0 : 0);
+  var top = Math.max(pr.top, vTop) + pad;
   var bottom = Math.min(pr.bottom, vBottom) - pad;
   if (c.top < top) pane.scrollTop -= (top - c.top);
   else if (c.bottom > bottom) pane.scrollTop += (c.bottom - bottom);
