@@ -1043,6 +1043,9 @@ function initEditor(id, body) {
     ],
     content: htmlContent,
     editorProps: {
+      // 打ち進めた／カーソルを動かした時に、カーソルが見える範囲に入るよう詳細画面を動かす。
+      // 既定の追従は window の高さを基準にするため、キーボードの裏へ潜った行を拾えない
+      handleScrollToSelection: function(view) { return _followCaret(view); },
       handlePaste: function(view, event) {
         var cd = event.clipboardData;
         if (!cd) return false;
@@ -2271,6 +2274,25 @@ function _focusSelectedEditor(scroll) {
   var pm = document.querySelector('#editor-' + id + ' .ProseMirror');
   if (pm && document.activeElement !== pm) pm.focus({ preventScroll: true });
 }
+// カーソルの行を、詳細画面の見える範囲（上は時計の帯の下、下はキーボードの上）に収める。
+// 見えている時は動かさない。はみ出したぶんだけ動かす。
+// 範囲外へ行きすぎないよう、動かす先は詳細画面の中だけ
+function _followCaret(view) {
+  var pane = document.getElementById('detail-pane');
+  if (!pane || !pane.contains(view.dom)) return false;
+  var c;
+  try { c = view.coordsAtPos(view.state.selection.head); } catch (e) { return false; }
+  var pr = pane.getBoundingClientRect();
+  var vv = window.visualViewport;
+  var vTop = vv ? vv.offsetTop : 0;
+  var vBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  var pad = 28;
+  var top = Math.max(pr.top, vTop) + pad + (_isDesktop() ? 0 : 0);
+  var bottom = Math.min(pr.bottom, vBottom) - pad;
+  if (c.top < top) pane.scrollTop -= (top - c.top);
+  else if (c.bottom > bottom) pane.scrollTop += (c.bottom - bottom);
+  return true;
+}
 // 詳細画面の中の高さを、しばらくの間その位置に押さえ込む。
 // iOSはキーボードを出す時に、フォーカスした部品を見せようとして勝手に動かすので、
 // キーボードが出きるまでの間だけ見ていた位置に留める。
@@ -2977,8 +2999,15 @@ function _keepListAtTop() {
 }
 window.addEventListener('scroll', _keepListAtTop, { passive: true });
 // キーボードが出入りして画面の高さが変わった時も見張る
+function _followCaretNow() {
+  if (!selectedCardId || !editors[selectedCardId]) return;
+  var ed = editors[selectedCardId];
+  if (!ed.isFocused) return;
+  _followCaret(ed.view);
+}
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', _keepListAtTop);
+  window.visualViewport.addEventListener('resize', _followCaretNow);
   window.visualViewport.addEventListener('scroll', _keepListAtTop);
 }
 // 一覧内でのフォーカス移動のみ（モバイルでは詳細画面へは遷移しない）
