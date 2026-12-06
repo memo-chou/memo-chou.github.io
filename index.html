@@ -203,6 +203,7 @@ select.sort-btn{padding-right:10px}
 .editor-toolbar.on{display:flex}
 .tb-btn{background:none;border:0.5px solid var(--border);border-radius:4px;padding:2px 6px;font-size:14px;cursor:pointer;color:var(--text2);font-family:inherit;line-height:1.4}
 .tb-btn.active{background:var(--text);color:var(--bg);border-color:var(--text)}
+.tb-btn:disabled{opacity:.35;cursor:default}
 @media (hover:hover){.tb-btn:hover{background:var(--text);color:var(--bg);border-color:var(--text)}}
 /* touch-action:none：ピンチも指の動きも全部こっちで受け取る（ブラウザ任せの拡大を止める） */
 .img-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:200;overflow:hidden;touch-action:none}
@@ -1208,6 +1209,8 @@ function _tbBtn(id, label, title, cmd, arg, activeName, level) {
 
 function makeFormatToolbar(id) {
   return '<div class="editor-toolbar" id="toolbar-' + id + '">'
+    // iOSのソフトキーボードには取り消しが無い（振って取り消すしかない）ので、先頭に置く
+    + _tbBtn(id, '↶', '取り消し（Cmd+Z）', 'undo').replace('class="tb-btn"', 'class="tb-btn" data-undo')
     + _tbBtn(id, '<b>B</b>', '太字（Cmd+B）', 'toggleBold', undefined, 'bold')
     + _tbBtn(id, '<s>S</s>', '打ち消し線', 'toggleStrike', undefined, 'strike')
     + _tbBtn(id, 'H1', '見出し（Cmd+H）', 'toggleHeading', '{level:1}', 'heading', 1)
@@ -1229,6 +1232,9 @@ function _tbSyncActive(id) {
     var on = lv ? ed.isActive(name, { level: Number(lv) }) : ed.isActive(name);
     btn.classList.toggle('active', !!on);
   });
+  // 取り消せるものが無い時は薄くして押せなくする
+  var u = bar.querySelector('.tb-btn[data-undo]');
+  if (u) u.disabled = !ed.can().undo();
 }
 
 // 書式ボタンに指が触れた位置を覚えておき、離した時に10px以上動いていたらスクロールとみなす
