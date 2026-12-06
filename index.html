@@ -203,7 +203,7 @@ select.sort-btn{padding-right:10px}
 .editor-toolbar.on{display:flex}
 .tb-btn{background:none;border:0.5px solid var(--border);border-radius:4px;padding:2px 6px;font-size:14px;cursor:pointer;color:var(--text2);font-family:inherit;line-height:1.4}
 .tb-btn.active{background:var(--text);color:var(--bg);border-color:var(--text)}
-.tb-btn:disabled{opacity:.35;cursor:default}
+.tb-btn:disabled,.btn-icon:disabled{opacity:.35;cursor:default}
 @media (hover:hover){.tb-btn:hover{background:var(--text);color:var(--bg);border-color:var(--text)}}
 /* touch-action:none：ピンチも指の動きも全部こっちで受け取る（ブラウザ任せの拡大を止める） */
 .img-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:200;overflow:hidden;touch-action:none}
@@ -832,6 +832,8 @@ const IC = {
   plus: '<svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
   trash: '<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6M9 6V4h6v2"/></svg>',
   restore: '<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
+  // 時計＝更新日時のリセット（12/6に矢印から替えた。矢印は取り消しに回した）
+  clock: '<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>',
   heart: '<svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>',
   folder: '<svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
   check: '<svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
@@ -1209,8 +1211,6 @@ function _tbBtn(id, label, title, cmd, arg, activeName, level) {
 
 function makeFormatToolbar(id) {
   return '<div class="editor-toolbar" id="toolbar-' + id + '">'
-    // iOSのソフトキーボードには取り消しが無い（振って取り消すしかない）ので、先頭に置く
-    + _tbBtn(id, '↶', '取り消し（Cmd+Z）', 'undo').replace('class="tb-btn"', 'class="tb-btn" data-undo')
     + _tbBtn(id, '<b>B</b>', '太字（Cmd+B）', 'toggleBold', undefined, 'bold')
     + _tbBtn(id, '<s>S</s>', '打ち消し線', 'toggleStrike', undefined, 'strike')
     + _tbBtn(id, 'H1', '見出し（Cmd+H）', 'toggleHeading', '{level:1}', 'heading', 1)
@@ -1232,10 +1232,19 @@ function _tbSyncActive(id) {
     var on = lv ? ed.isActive(name, { level: Number(lv) }) : ed.isActive(name);
     btn.classList.toggle('active', !!on);
   });
-  // 取り消せるものが無い時は薄くして押せなくする
-  var u = bar.querySelector('.tb-btn[data-undo]');
-  if (u) u.disabled = !ed.can().undo();
+  // 取り消せるものが無い時は薄くして押せなくする（上の段の取り消しボタン）
+  document.querySelectorAll('[data-undo-id="' + id + '"]').forEach(function(u) { u.disabled = !ed.can().undo(); });
 }
+
+// 取り消し。打っている最中なら打てる状態のまま戻す。
+// キーボードを閉じている時は、カーソルを入れずに戻すだけ（勝手にキーボードを出さない）
+window._undoNote = function(id) {
+  var ed = editors[id];
+  if (!ed) return;
+  if (ed.isFocused) ed.chain().focus().undo().run();
+  else ed.commands.undo();
+  _tbSyncActive(id);
+};
 
 // 書式ボタンに指が触れた位置を覚えておき、離した時に10px以上動いていたらスクロールとみなす
 var _tbTouchXY = null;
@@ -2938,11 +2947,16 @@ function detailCardHTML(n) {
     // ひと組ずつ span に入れて間を空ける。誤って隣を押す事故も減る
     + '<span class="card-top-actions">'
     + '<span class="cta-group">'
+    // 取り消し。打っている最中に押してもキーボードが閉じないよう、書式ボタンと同じくフォーカスを奪わせない
+    + '<button class="btn-icon" disabled data-undo-id="' + n.id + '" onmousedown="event.preventDefault()"'
+    + ' ontouchstart="window._tbTouchStart(event)"'
+    + ' ontouchend="event.preventDefault();if(window._tbTouchMoved(event))return;window._undoNote(\'' + n.id + '\')"'
+    + ' onclick="window._undoNote(\'' + n.id + '\')" title="取り消し（Cmd+Z）" aria-label="取り消し">' + IC.restore + '</button>'
     + '<button class="btn-icon" onclick="copyNote(\'' + n.id + '\')" title="本文をコピー" aria-label="本文をコピー">' + IC.copy + '</button>'
     + '<button class="btn-icon" onclick="pasteNote(\'' + n.id + '\')" title="カーソルの位置に貼り付け" aria-label="貼り付け">' + IC.paste + '</button>'
     + '</span>'
     + '<span class="cta-group">'
-    + '<button class="btn-icon" onclick="resetUpdatedAt(\'' + n.id + '\')" title="更新日時をリセット（作成日時に戻す）" aria-label="更新日時をリセット">' + IC.restore + '</button>'
+    + '<button class="btn-icon" onclick="resetUpdatedAt(\'' + n.id + '\')" title="更新日時をリセット（作成日時に戻す）" aria-label="更新日時をリセット">' + IC.clock + '</button>'
     + '<button class="fav-btn' + (n.fav ? ' on' : '') + '" data-fav-id="' + n.id + '" onclick="toggleFav(\'' + n.id + '\')" title="' + (n.fav ? 'お気に入りを外す' : 'お気に入りに追加') + '" aria-label="お気に入り">' + IC.heart + '</button>'
     + '<button class="btn-icon" onclick="deleteNote(\'' + n.id + '\')" title="ゴミ箱へ">' + IC.trash + '</button>'
     + '</span>'
